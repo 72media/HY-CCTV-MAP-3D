@@ -132,7 +132,8 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt
 
 const FALLBACK = RAW.map(r => ({cameraId:r[0],code:r[1],name:r[2],title:r[3],statusMsg:r[4]||'',location:{latitude:r[5],longitude:r[6]},
   photo:`https://hatyaicityclimate.org/floodphoto/last/${r[2]}.jpg`,date:r[8],time:r[9],atDate:r[10]}));
-const HLS_BASE = ['localhost','127.0.0.1'].includes(location.hostname) ? '/gistda/' : 'https://coastalradar.gistda.or.th/cctvlive/hls/';
+// มีตัวกลางอยู่โดเมนเดียวกัน (serve.py หรือ Cloudflare) ใช้ของตัวเอง ที่อื่นเรียกตัวกลางบน pages.dev
+const HLS_BASE = /^(localhost|127\.0\.0\.1)$|(^|\.)hy-cctv-map-3d\.pages\.dev$/.test(location.hostname) ? '/gistda/' : 'https://hy-cctv-map-3d.pages.dev/gistda/';
 const GISTDA = [
   {key:'g1',title:'กล้องจีสด้า สทิงพระ',lat:7.47997,lng:100.44403,hls:HLS_BASE+'S027/playlist.m3u8'},
   {key:'g2',title:'กล้องจีสด้า สงขลา',lat:7.18134,lng:100.62294,hls:HLS_BASE+'S029/playlist.m3u8'}
@@ -265,7 +266,7 @@ map.on('mouseleave','cams', () => map.getCanvas().style.cursor='');
 function popupBody(c){
   const st = statusOf(c);
   let body;
-  if(c.hls) body = '<video controls autoplay muted playsinline></video><small>หากวิดีโอไม่เล่น ให้กด Play อีกครั้ง</small>';
+  if(c.hls) body = '<video controls autoplay muted playsinline></video><small class="vmsg">หากวิดีโอไม่เล่น ให้กด Play อีกครั้ง</small>';
   else {
     const src = c.photo ? c.photo+'?t='+encodeURIComponent(c.atDate||Date.now()) : '';
     body = (src?`<a href="${esc(src)}" target="_blank" rel="noopener"><img src="${esc(src)}" alt="ภาพจากกล้อง"></a>`:'')
@@ -285,7 +286,10 @@ function openCam(key){
   if(c.hls){
     const video = popup.getElement().querySelector('video');
     let mine = null;
-    if(window.Hls?.isSupported()){ mine = player = new Hls(); mine.loadSource(c.hls); mine.attachMedia(video); }
+    if(window.Hls?.isSupported()){ mine = player = new Hls();
+      const msg = popup.getElement().querySelector('.vmsg');
+      mine.on(Hls.Events.ERROR, (_, d) => { if(d.fatal) msg.textContent = 'เล่นวิดีโอไม่ได้: '+d.details+(d.response?.code ? ' ('+d.response.code+')' : ''); });
+      mine.loadSource(c.hls); mine.attachMedia(video); }
     else video.src = c.hls;
     popup.on('close', () => mine?.destroy());
   }
