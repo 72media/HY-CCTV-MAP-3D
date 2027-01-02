@@ -14,11 +14,20 @@
  h1{font-size:16px;margin:0} small{color:#94a3b8} a{color:#7dd3fc}
  select,input[type=search]{width:100%;box-sizing:border-box;padding:7px;border-radius:8px;border:1px solid #334155;background:#0f172a;color:inherit;font:inherit}
  input[type=range]{width:100%}
- #list{flex:1;overflow:auto;min-height:60px}
+ #list{flex:1;overflow:auto;min-height:120px}
  button{cursor:pointer;color:inherit;background:rgba(56,189,248,.12);border:1px solid rgba(56,189,248,.3);border-radius:8px;font:inherit;padding:6px 9px}
  #list button{display:block;width:100%;text-align:left;margin-bottom:5px}
  i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px}
  #note{color:#fbbf24}
+ #rainbox{display:flex;flex-direction:column;gap:5px} #rainbox[hidden]{display:none}
+ #rainlist{max-height:130px;overflow:auto} #rainlist button{display:grid;grid-template-columns:1fr auto;width:100%;margin-bottom:3px;padding:4px 8px;text-align:left}
+ .bar{grid-column:1/-1;display:block;height:4px;margin-top:3px;border-radius:2px;background:rgba(148,163,184,.2)}
+ .bar>s{display:block;height:100%;border-radius:2px}
+ #legend{display:grid;grid-template-columns:repeat(6,1fr);gap:2px;font-size:10px;color:#94a3b8;text-align:center}
+ #legend span{border-top:6px solid;padding-top:1px}
+ .rhead{border-left:5px solid;padding-left:9px;margin-bottom:8px} .rhead b{display:block;font-size:28px;line-height:1.15}
+ .rrow{display:grid;grid-template-columns:1fr auto;margin-top:5px} .rrow.cur{font-weight:700}
+ #panel{overflow-y:auto}
  #panel{transition:transform .25s,visibility .25s}
  body.collapsed #panel{transform:translateX(calc(-100% - 20px));visibility:hidden}
  #head{display:flex;gap:8px;align-items:flex-start} #head>div{flex:1}
@@ -48,15 +57,20 @@
  <div id="head"><div><h1>HY-CCTV MAP 3D</h1><small>ภาพจาก <a href="https://hatyaicityclimate.org/cameras" target="_blank" rel="noopener">hatyaicityclimate.org</a> และ GISTDA · ผู้จัดทำโครงการ <a href="https://www.facebook.com/hs8tv" target="_blank" rel="noopener">hs8tv</a></small></div><button id="hide" type="button" title="ยุบแถบ" aria-label="ยุบแถบ">«</button></div>
  <label for="base"><b>ชนิดแผนที่</b></label>
  <select id="base">
-  <option value="dark">แผนที่โทนมืด</option><option value="light">แผนที่ถนนสีสว่าง</option>
-  <option value="sat">ภาพดาวเทียม</option><option value="topo">แผนที่ภูมิประเทศ</option>
+  <option value="sat">ภาพดาวเทียม</option><option value="dark">แผนที่โทนมืด</option><option value="light">แผนที่ถนนสีสว่าง</option>
+  <option value="topo">แผนที่ภูมิประเทศ</option>
  </select>
  <label><input id="three" type="checkbox" checked> มุมมอง 3 มิติ</label>
- <label>ความสูงป้าย <span id="hv">200</span> ม.<input id="height" type="range" min="0" max="1500" step="50" value="200"></label>
+ <label>ความสูงป้าย <span id="hv">100</span> ม.<input id="height" type="range" min="0" max="1500" step="50" value="100"></label>
  <label><input id="radar" type="checkbox" checked> เรดาร์ฝน <small id="rtime"></small></label>
  <div id="anim"><button id="play" type="button">❚❚</button><input id="frame" type="range" min="0" max="0" value="0" aria-label="เวลาภาพเรดาร์"></div>
  <small id="updated"></small>
  <label><input id="bnd" type="checkbox" checked> เส้นขอบเขต (ไฟล์ GPX)</label>
+ <label><input id="rain" type="checkbox"> ปริมาณฝน กรมอุตุฯ (แท่ง 3 มิติ)</label>
+ <div id="rainbox" hidden>
+  <select id="period" aria-label="ช่วงเวลาฝน"><option value="precip_today">วันนี้</option><option value="precip_1hr">1 ชม.ล่าสุด</option><option value="precip_yesterday">วานนี้</option><option value="precip_3days">สะสม 3 วัน</option><option value="precip_7days">สะสม 7 วัน</option></select>
+  <div id="legend"></div><small id="rainstat"></small><div id="rainlist"></div>
+ </div>
  <input id="q" type="search" placeholder="ค้นหากล้อง">
  <div id="note"></div>
  <div id="list"></div>
@@ -132,8 +146,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt
 
 const FALLBACK = RAW.map(r => ({cameraId:r[0],code:r[1],name:r[2],title:r[3],statusMsg:r[4]||'',location:{latitude:r[5],longitude:r[6]},
   photo:`https://hatyaicityclimate.org/floodphoto/last/${r[2]}.jpg`,date:r[8],time:r[9],atDate:r[10]}));
-// มีตัวกลางอยู่โดเมนเดียวกัน (serve.py หรือ Cloudflare) ใช้ของตัวเอง ที่อื่นเรียกตัวกลางบน pages.dev
-const HLS_BASE = /^(localhost|127\.0\.0\.1)$|(^|\.)hy-cctv-map-3d\.pages\.dev$/.test(location.hostname) ? '/gistda/' : 'https://hy-cctv-map-3d.pages.dev/gistda/';
+const HLS_BASE = 'https://coastalradar.gistda.or.th/cctvlive/hls/';
 const GISTDA = [
   {key:'g1',title:'กล้องจีสด้า สทิงพระ',lat:7.47997,lng:100.44403,hls:HLS_BASE+'S027/playlist.m3u8'},
   {key:'g2',title:'กล้องจีสด้า สงขลา',lat:7.18134,lng:100.62294,hls:HLS_BASE+'S029/playlist.m3u8'}
@@ -158,7 +171,7 @@ const STYLES = {
   topo:raster(['a','b','c'].map(s=>`https://${s}.tile.opentopomap.org/{z}/{x}/{y}.png`),17,'© OpenStreetMap contributors, SRTM | © OpenTopoMap (CC-BY-SA)')
 };
 const home = {center:[100.47,7.12], zoom:10.2, pitch:58, bearing:-15};
-const map = new maplibregl.Map({container:'map', style:STYLES.dark, maxPitch:80, ...home});
+const map = new maplibregl.Map({container:'map', style:STYLES.sat, maxPitch:80, ...home});
 map.addControl(new maplibregl.NavigationControl({visualizePitch:true}));
 
 // ไอคอนกล้องเรืองแสงเต้นเป็นจังหวะ จุดมุมขวาบนคือสถานะ
@@ -266,7 +279,8 @@ map.on('mouseleave','cams', () => map.getCanvas().style.cursor='');
 function popupBody(c){
   const st = statusOf(c);
   let body;
-  if(c.hls) body = '<video controls autoplay muted playsinline></video><small class="vmsg">หากวิดีโอไม่เล่น ให้กด Play อีกครั้ง</small>';
+  if(c.hls) body = '<video controls autoplay muted playsinline></video><small class="vmsg">หากวิดีโอไม่เล่น ให้กด Play อีกครั้ง</small>'
+    + `<div><a href="${c.hls}" target="_blank" rel="noopener">เปิดสตรีมโดยตรง</a></div>`;
   else {
     const src = c.photo ? c.photo+'?t='+encodeURIComponent(c.atDate||Date.now()) : '';
     body = (src?`<a href="${esc(src)}" target="_blank" rel="noopener"><img src="${esc(src)}" alt="ภาพจากกล้อง"></a>`:'')
@@ -284,14 +298,18 @@ function openCam(key){
     .setLngLat([c.lng,c.lat]).setHTML(popupBody(c)).addTo(map);
   openKey = key;
   if(c.hls){
-    const video = popup.getElement().querySelector('video');
+    const video = popup.getElement().querySelector('video'), msg = popup.getElement().querySelector('.vmsg');
+    const fail = why => { msg.textContent = 'เล่นในหน้านี้ไม่ได้ ('+why+') ลองกด "เปิดสตรีมโดยตรง"'; };
     let mine = null;
-    if(window.Hls?.isSupported()){ mine = player = new Hls();
-      const msg = popup.getElement().querySelector('.vmsg');
-      mine.on(Hls.Events.ERROR, (_, d) => { if(d.fatal) msg.textContent = 'เล่นวิดีโอไม่ได้: '+d.details+(d.response?.code ? ' ('+d.response.code+')' : ''); });
-      mine.loadSource(c.hls); mine.attachMedia(video); }
-    else video.src = c.hls;
-    popup.on('close', () => mine?.destroy());
+    if(video.canPlayType('application/vnd.apple.mpegurl')){
+      video.addEventListener('error', () => fail('รหัส '+video.error?.code));
+      video.src = c.hls;
+    } else if(window.Hls?.isSupported()){
+      mine = player = new Hls();
+      mine.on(Hls.Events.ERROR, (_, d) => { if(d.fatal) fail(d.details); });
+      mine.loadSource(c.hls); mine.attachMedia(video);
+    } else fail('เบราว์เซอร์ไม่รองรับ');
+    popup.on('close', () => { mine?.destroy(); video.removeAttribute('src'); video.load(); });
   }
   map.easeTo({center:[c.lng,c.lat], zoom:Math.max(map.getZoom(),13), offset: wide ? [-60,80] : [0,120]});
 }
@@ -396,6 +414,116 @@ const thDate = new Intl.DateTimeFormat('th-TH',{timeZone:'Asia/Bangkok',weekday:
 const thTime = new Intl.DateTimeFormat('th-TH',{timeZone:'Asia/Bangkok',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
 function tick(){ const now = new Date(); $('clock').textContent = `${thDate.format(now)} · ${thTime.format(now)} น.`; }
 tick(); setInterval(tick, 1000);
+// ปริมาณฝน กรมอุตุนิยมวิทยา เป็นแท่ง 3 มิติ
+const RAIN_NAMES = {52:'สงขลา',51:'หาดใหญ่ (สนามบิน)',53:'คอหงส์',102:'สะเดา',103:'สทิงพระ',3902:'จะนะ',3903:'นาทวี',3904:'สะบ้าย้อย',3938:'เทพา'};
+const RELAY = /^(localhost|127\.0\.0\.1)$|\.pages\.dev$/.test(location.hostname) ? '/api/rain' : 'https://hy-cctv-map-3d.pages.dev/api/rain';
+let rain = [], rainPopup = null;
+const num = v => (v === null || v === '' || !Number.isFinite(Number(v))) ? null : Number(v);
+const rainColor = v => v<=0 ? '#9ca3af' : v<10 ? '#a7f3d0' : v<35 ? '#22c55e' : v<70 ? '#facc15' : v<100 ? '#fb923c' : v<150 ? '#ef4444' : '#a21caf';
+const rainName = r => RAIN_NAMES[r.station_id] || String(r.station_name_th||r.station_name_en||'สถานี').replace('สถานีอุตุนิยมวิทยา','').trim();
+async function tmd(src){
+  for(const url of ['https://wxmap.tmd.go.th/api/'+src, RELAY+'?src='+src]){
+    try{
+      const res = await fetch(url, {cache:'no-store', signal:AbortSignal.timeout(20000)});
+      if(!res.ok) throw new Error(res.status);
+      const json = await res.json();
+      if(Array.isArray(json.data)) return json.data.filter(r => r.province_name_th==='สงขลา' && num(r.station_lat)!==null && num(r.station_lon)!==null);
+    }catch(e){ console.warn('rain', url, e.message); }
+  }
+  return null;
+}
+async function loadRain(){
+  if(!$('rain').checked) return;
+  if(!rain.length) $('rainstat').textContent = 'กำลังโหลด...';
+  const [past, now] = await Promise.all([tmd('awsrainfall'), tmd('awsnow')]);
+  const byId = {};
+  for(const r of [...(now||[]), ...(past||[])]) byId[r.station_id] = {...byId[r.station_id], ...r};
+  const rows = Object.values(byId);
+  if(rows.length){ rain = rows; drawRain(); if(!past || !now) $('rainstat').textContent += ' · ข้อมูลมาไม่ครบ'; }
+  else $('rainstat').textContent = rain.length ? 'อัปเดตไม่สำเร็จ แสดงข้อมูลเดิม' : 'โหลดข้อมูลฝนไม่สำเร็จ';
+}
+const BANDS = [[0,10,'#a7f3d0'],[10,35,'#22c55e'],[35,70,'#facc15'],[70,100,'#fb923c'],[100,150,'#ef4444'],[150,300,'#a21caf']];
+$('legend').innerHTML = BANDS.map(([lo,hi,c]) => `<span style="border-color:${c}">${lo===150?'150+':lo+'–'+hi}</span>`).join('');
+function rainLabel(name, value, color){
+  const c = document.createElement('canvas'), g = c.getContext('2d');
+  const big = '800 30px system-ui, "Noto Sans Thai", sans-serif', small = '500 20px system-ui, "Noto Sans Thai", sans-serif';
+  g.font = big; const a = g.measureText(value).width;
+  g.font = small; const b = g.measureText(name).width;
+  c.width = Math.ceil(Math.max(a,b))+36; c.height = 84;
+  g.fillStyle = 'rgba(15,23,42,.9)'; g.beginPath(); g.roundRect(0,0,c.width,72,14); g.fill();
+  g.beginPath(); g.moveTo(c.width/2-9,71); g.lineTo(c.width/2,83); g.lineTo(c.width/2+9,71); g.fill();
+  g.fillStyle = color; g.fillRect(14,64,c.width-28,4);
+  g.textAlign = 'center'; g.fillStyle = '#fff'; g.font = big; g.fillText(value,c.width/2,32);
+  g.fillStyle = '#cbd5e1'; g.font = small; g.fillText(name,c.width/2,57);
+  return g.getImageData(0,0,c.width,c.height);
+}
+function clearRain(){
+  rainPopup?.remove();
+  const ids = ['rain-label','rain-col','rain-glow'];
+  for(const id of ids) if(map.getLayer(id)) map.removeLayer(id);
+  for(const id of ids) if(map.getSource(id)) map.removeSource(id);
+}
+function drawRain(){
+  if(!$('rain').checked || !rain.length || !map.getSource('terrain')) return;
+  const open = rainPopup; rainPopup = null; clearRain(); rainPopup = open;
+  const key = $('period').value, three = $('three').checked;
+  const items = rain.map(r => ({r, v:num(r[key])})).filter(i => i.v!==null).sort((a,b) => b.v-a.v);
+  const mpp = 78271*Math.cos(y0)/2**map.getZoom();   // เมตรต่อพิกเซล
+  const cols = [], labels = [];
+  for(const {r,v} of items){
+    const x = +r.station_lon, y = +r.station_lat, color = rainColor(v), id = String(r.station_id);
+    const h = three ? (12 + Math.min(v,300)*1.4)*mpp : 0;   // ความสูงเป็นสัดส่วนกับปริมาณฝน
+    const d = 8*mpp/111320;
+    const ring = [...Array(7)].map((_,i) => [x+d*Math.cos(i*Math.PI/3), y+d*Math.sin(i*Math.PI/3)]);
+    const add = (base, top, c) => cols.push({type:'Feature', properties:{id, color:c, base, top}, geometry:{type:'Polygon', coordinates:[ring]}});
+    if(three){   // ซ้อนเป็นชั้นสีตามระดับฝน
+      add(0, 12*mpp, v>0 ? BANDS[0][2] : '#9ca3af');
+      for(const [lo,hi,c] of BANDS) if(v>lo) add((12+lo*1.4)*mpp, (12+Math.min(v,hi)*1.4)*mpp, c);
+    }
+    const name = rainName(r), value = `${+v.toFixed(1)} มม.`, img = `rl|${color}|${name}|${value}`;
+    if(!map.hasImage(img)) map.addImage(img, rainLabel(name,value,color), {pixelRatio:2});
+    labels.push({type:'Feature', properties:{id, color, img, v, h}, geometry:{type:'Point', coordinates:[x,y]}});
+  }
+  map.addSource('rain-glow',{type:'geojson',data:collection(labels)});
+  map.addLayer({id:'rain-glow',type:'circle',source:'rain-glow',paint:{'circle-color':['get','color'],
+    'circle-radius':['interpolate',['linear'],['get','v'],0,12,100,34], 'circle-blur':0.7,'circle-opacity':0.75,'circle-pitch-alignment':'map'}}, 'cams');
+  map.addSource('rain-col',{type:'geojson',data:collection(cols)});
+  map.addLayer({id:'rain-col',type:'fill-extrusion',source:'rain-col',paint:{'fill-extrusion-color':['get','color'],
+    'fill-extrusion-base':['get','base'],'fill-extrusion-height':['get','top'],'fill-extrusion-opacity':0.92}}, 'cams');
+  map.addSource('rain-label',{type:'geojson',data:collection(labels)});
+  map.addLayer({id:'rain-label',type:'symbol',source:'rain-label',layout:{'icon-image':['get','img'],'icon-anchor':'bottom','icon-padding':1,
+    'symbol-height-offset':['get','h'],'symbol-sort-key':['-',0,['get','v']]}});
+  const stamp = String(rain[0].datetime_utc7 || rain[0].date || '').replace('T',' ').slice(0,16);
+  $('rainstat').textContent = `ข้อมูล ณ ${stamp || '-'} · กรมอุตุนิยมวิทยา`;
+  const max = Math.max(10, ...items.map(i=>i.v));
+  $('rainlist').replaceChildren(...items.map(({r,v}) => {
+    const b = document.createElement('button');
+    b.innerHTML = `<span>${esc(rainName(r))}</span><span>${+v.toFixed(1)} มม.</span><span class="bar"><s style="width:${v/max*100}%;background:${rainColor(v)}"></s></span>`;
+    b.onclick = () => openRain(String(r.station_id));
+    return b;
+  }));
+}
+map.on('zoomend', drawRain);
+function openRain(id){
+  const r = rain.find(x => String(x.station_id)===id); if(!r) return;
+  popup?.remove(); rainPopup?.remove();
+  const vals = [...$('period').options].map(o => ({o, v:num(r[o.value])}));
+  const max = Math.max(10, ...vals.map(i => i.v||0)), cur = num(r[$('period').value]);
+  const rows = vals.map(({o,v}) => `<div class="rrow${o.selected?' cur':''}"><span>${o.text}</span><span>${v===null?'–':+v.toFixed(1)+' มม.'}</span><span class="bar"><s style="width:${(v||0)/max*100}%;background:${rainColor(v||0)}"></s></span></div>`).join('');
+  rainPopup = new maplibregl.Popup({maxWidth:'260px', offset:24, anchor: innerWidth>800 ? 'left' : undefined})
+    .setLngLat([+r.station_lon,+r.station_lat])
+    .setHTML(`<div class="rhead" style="border-color:${rainColor(cur||0)}">ฝน ${esc(rainName(r))}<b>${cur===null?'–':+cur.toFixed(1)} <small>มม.</small></b><small>${$('period').selectedOptions[0].text}</small></div>${rows}`)
+    .addTo(map);
+  map.easeTo({center:[+r.station_lon,+r.station_lat], zoom:Math.max(map.getZoom(),11)});
+}
+for(const layer of ['rain-col','rain-label']) map.on('click', layer, e => {
+  if(!map.queryRenderedFeatures(e.point,{layers:['cams']}).length) openRain(e.features[0].properties.id);
+});
+$('rain').onchange = () => { $('rainbox').hidden = !$('rain').checked; if($('rain').checked){ drawRain(); loadRain(); } else clearRain(); };
+$('period').onchange = drawRain;
+$('three').addEventListener('change', drawRain);
+map.on('style.load', drawRain);
+setInterval(() => { if(!document.hidden) loadRain(); }, 5*60000);
 loadCams(); loadRadar();
 </script>
 </body>
